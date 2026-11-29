@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { normalizeText } from '../lib/stringUtils';
 import { applyCustomSlotOrdering } from '../lib/newsOrdering';
@@ -27,6 +27,8 @@ const getInitialNews = () => {
 export function NewsProvider({ children }) {
   const [news, setNews] = useState(getInitialNews);
   const [loading, setLoading] = useState(() => getInitialNews().length === 0);
+  const newsRef = useRef(news);
+  newsRef.current = news;
 
   // Fallback direto via REST API pura (compatível com Chrome no Windows 7 caso a lib supabase falhe)
   const fetchFromRestApi = async () => {
@@ -282,7 +284,7 @@ export function NewsProvider({ children }) {
     }
     
     if (updates.status === 'published') {
-      const current = news.find(n => n.id === id);
+      const current = newsRef.current.find(n => n.id === id);
       if (current && !current.published_at) {
         updateData.published_at = new Date().toISOString();
       }
@@ -326,7 +328,7 @@ export function NewsProvider({ children }) {
       return updated;
     });
     return updatedArticle;
-  }, [news]);
+  }, []);
 
   const deleteNews = useCallback(async (id) => {
     const { error } = await supabase
@@ -347,12 +349,12 @@ export function NewsProvider({ children }) {
   }, []);
 
   const getNewsById = useCallback((id) => {
-    return news.find(item => item.id === id);
-  }, [news]);
+    return newsRef.current.find(item => item.id === id);
+  }, []);
 
   const getNewsBySlug = useCallback((slug) => {
-    return news.find(item => item.slug === slug);
-  }, [news]);
+    return newsRef.current.find(item => item.slug === slug);
+  }, []);
 
   const getNewsByCategory = useCallback((category) => {
     return news

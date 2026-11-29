@@ -7,6 +7,7 @@ import { useNews } from '../../hooks/useNews';
 import { useColumnists } from '../../hooks/useColumnists';
 import { uploadImage } from '../../lib/storage';
 import { getArticleImages } from '../../lib/imageUtils';
+import { supabase } from '../../lib/supabase';
 import categories from '../../data/categories';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
@@ -45,32 +46,68 @@ const emptyArticle = {
 export default function AdminNewsForm() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { getNewsById, addNews, updateNews } = useNews();
+  const { getNewsById, addNews, updateNews, loading: newsLoading } = useNews();
   const { columnists } = useColumnists();
   const isEditing = !!id;
   const fileInputRef = useRef(null);
+  const loadedArticleIdRef = useRef(null);
 
   const [form, setForm] = useState(emptyArticle);
+  const [initialLoading, setInitialLoading] = useState(isEditing);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState('');
 
   useEffect(() => {
-    if (isEditing) {
-      const article = getNewsById(id);
-      if (article) {
-        const articleImages = getArticleImages(article);
-        setForm({
-          ...article,
-          images: articleImages,
-          image_url: articleImages[0] || article.image_url || '',
-        });
-      } else {
-        navigate('/admin/noticias');
-      }
+    if (!isEditing) {
+      loadedArticleIdRef.current = null;
+      setForm(emptyArticle);
+      setInitialLoading(false);
+      return;
     }
-  }, [id, isEditing, getNewsById, navigate]);
+
+    // Se já carregamos a matéria para este ID no formulário, NÃO sobrescrever!
+    // Isso evita que o refresh em segundo plano (polling, realtime ou foco) apague as edições do usuário.
+    if (loadedArticleIdRef.current === id) {
+      return;
+    }
+
+    const article = getNewsById(id);
+    if (article) {
+      const articleImages = getArticleImages(article);
+      setForm({
+        ...article,
+        images: articleImages,
+        image_url: articleImages[0] || article.image_url || '',
+      });
+      loadedArticleIdRef.current = id;
+      setInitialLoading(false);
+    } else if (!newsLoading) {
+      // Se não encontrou no cache e terminou o loading, busca direto no Supabase por garantia
+      supabase
+        .from('news')
+        .select('*')
+        .eq('id', id)
+        .single()
+        .then(({ data, error }) => {
+          if (!error && data) {
+            const articleImages = getArticleImages(data);
+            setForm({
+              ...data,
+              images: articleImages,
+              image_url: articleImages[0] || data.image_url || '',
+            });
+            loadedArticleIdRef.current = id;
+          } else {
+            navigate('/admin/noticias');
+          }
+        })
+        .finally(() => {
+          setInitialLoading(false);
+        });
+    }
+  }, [id, isEditing, getNewsById, newsLoading, navigate]);
 
   const handleChange = (field, value) => {
     setForm(prev => ({ ...prev, [field]: value }));
@@ -234,6 +271,15 @@ export default function AdminNewsForm() {
       setSaving(false);
     }
   };
+
+  if (isEditing && initialLoading && !form.title) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[400px] text-navy-500 gap-3">
+        <Loader2 className="w-8 h-8 animate-spin text-accent-500" />
+        <p className="text-sm">Carregando dados da notícia...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
