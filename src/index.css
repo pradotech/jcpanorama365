@@ -296,6 +296,8 @@
   color: var(--color-accent-600);
   text-decoration: underline;
   text-underline-offset: 2px;
+  cursor: pointer;
+  word-break: break-word;
 }
 
 .article-content a:hover,

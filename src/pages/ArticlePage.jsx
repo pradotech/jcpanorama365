@@ -643,9 +643,52 @@ export default function ArticlePage() {
     return `${date} às ${time}`;
   };
 
+  const linkifyArticleHtml = (html) => {
+    if (!html) return '';
+
+    // Garante protocolo, target="_blank" e rel="noopener noreferrer" em links <a> já existentes
+    const normalizedAnchors = html.replace(/<a\b([^>]*)>/gi, (full, attrs) => {
+      let newAttrs = attrs.replace(/href\s*=\s*(["'])([^"']+)\1/i, (m, q, url) => {
+        const trimmed = url.trim();
+        const fixedUrl = /^(https?:\/\/|mailto:|tel:|\/|#)/i.test(trimmed)
+          ? trimmed
+          : `https://${trimmed}`;
+        return `href=${q}${fixedUrl}${q}`;
+      });
+      if (!/\btarget\s*=/i.test(newAttrs)) {
+        newAttrs += ' target="_blank"';
+      }
+      if (!/\brel\s*=/i.test(newAttrs)) {
+        newAttrs += ' rel="noopener noreferrer"';
+      }
+      return `<a${newAttrs}>`;
+    });
+
+    // Converte URLs e domínios em texto puro (fora de tags HTML e fora de <a>...</a>) em links clicáveis
+    const urlRegex = /(^|[\s(>\[“"'])((?:https?:\/\/|www\.)[^\s<>"')\]]+|(?![0-9]+\.)[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.(?:com\.br|org\.br|gov\.br|edu\.br|net\.br|com|org|net|gov|edu|br|io|me|tv|info|news|app|dev|ly|be)(?:\/[^\s<>"')\]]*)?)/gi;
+
+    return normalizedAnchors
+      .split(/(<a\b[^>]*>[\s\S]*?<\/a>|<[^>]+>)/gi)
+      .map((part) => {
+        if (!part || part.startsWith('<')) return part;
+        return part.replace(urlRegex, (match, prefix, rawUrl) => {
+          let url = rawUrl;
+          let trailing = '';
+          while (/[.,;:!?)]$/.test(url)) {
+            trailing = url.slice(-1) + trailing;
+            url = url.slice(0, -1);
+          }
+          if (!url) return match;
+          const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+          return `${prefix}<a href="${href}" target="_blank" rel="noopener noreferrer">${url}</a>${trailing}`;
+        });
+      })
+      .join('');
+  };
+
   const cleanArticleContent = (html) => {
     if (!html) return '';
-    return html
+    const cleaned = html
       // Converte qualquer alinhamento justificado para alinhamento à esquerda
       .replace(/ql-align-justify/gi, '')
       .replace(/text-align\s*:\s*justify\s*;?/gi, 'text-align: left;')
@@ -659,6 +702,8 @@ export default function ArticlePage() {
       .replace(/[\u00AD\u200B\u200C\u200D\uFEFF\u2060]/g, '')
       // Corrige palavras divididas com hífen no final de linha (ex: coladas de colunas de PDF)
       .replace(/([a-zA-ZáàâãéèêíïóôõöúçñÁÀÂÃÉÈÊÍÏÓÔÕÖÚÇÑ])-(\s*<br\s*\/?>\s*|\s*<\/p>\s*<p[^>]*>\s*|\s*\n\s*)([a-zA-ZáàâãéèêíïóôõöúçñÁÀÂÃÉÈÊÍÏÓÔÕÖÚÇÑ])/gi, '$1$3');
+
+    return linkifyArticleHtml(cleaned);
   };
 
   return (
