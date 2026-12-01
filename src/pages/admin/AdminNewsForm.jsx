@@ -24,6 +24,17 @@ const quillModules = {
   ],
 };
 
+const quillFormats = [
+  'header',
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'blockquote',
+  'list',
+  'link',
+];
+
 const emptyArticle = {
   title: '',
   subtitle: '',
@@ -50,6 +61,7 @@ export default function AdminNewsForm() {
   const { columnists } = useColumnists();
   const isEditing = !!id;
   const fileInputRef = useRef(null);
+  const quillRef = useRef(null);
   const loadedArticleIdRef = useRef(null);
 
   const [form, setForm] = useState(emptyArticle);
@@ -231,6 +243,10 @@ export default function AdminNewsForm() {
   const cleanContent = (html) => {
     if (!html) return '';
     return html
+      // Remove tags <font> e atributos style/class de fonte ou tamanho externos
+      .replace(/<\/?font[^>]*>/gi, '')
+      .replace(/\sstyle\s*=\s*["'][^"']*["']/gi, '')
+      .replace(/\bql-(?:font|size)-[a-z0-9_-]+/gi, '')
       // Converte qualquer alinhamento justificado para alinhamento à esquerda
       .replace(/ql-align-justify/gi, '')
       .replace(/text-align\s*:\s*justify\s*;?/gi, 'text-align: left;')
@@ -239,6 +255,34 @@ export default function AdminNewsForm() {
       .replace(/\u00A0/g, ' ')
       .replace(/[\u00AD\u200B\u200C\u200D\uFEFF\u2060]/g, '')
       .replace(/([a-zA-ZáàâãéèêíïóôõöúçñÁÀÂÃÉÈÊÍÏÓÔÕÖÚÇÑ])-(\s*<br\s*\/?>\s*|\s*<\/p>\s*<p[^>]*>\s*|\s*\n\s*)([a-zA-ZáàâãéèêíïóôõöúçñÁÀÂÃÉÈÊÍÏÓÔÕÖÚÇÑ])/gi, '$1$3');
+  };
+
+  // Intercepta o evento de colar no editor para colar apenas texto puro sem formatação ou fonte externa
+  const handleEditorPaste = (e) => {
+    const plainText = e.clipboardData?.getData('text/plain');
+    if (!plainText) return;
+
+    const quill = quillRef.current?.getEditor?.();
+    if (!quill) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const cleanedText = plainText
+      .replace(/\r\n?/g, '\n')
+      .replace(/\u00A0/g, ' ')
+      .replace(/[\u00AD\u200B\u200C\u200D\uFEFF\u2060]/g, '');
+
+    const range = quill.getSelection(true);
+    const index = range ? range.index : quill.getLength();
+    const length = range ? range.length : 0;
+
+    if (length > 0) {
+      quill.deleteText(index, length, 'user');
+    }
+    quill.insertText(index, cleanedText, 'user');
+    quill.removeFormat(index, cleanedText.length, 'user');
+    quill.setSelection(index + cleanedText.length, 0, 'silent');
   };
 
   const handleSubmit = async (e) => {
@@ -602,13 +646,17 @@ export default function AdminNewsForm() {
 
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium text-navy-700">Conteúdo</label>
-            <ReactQuill
-              theme="snow"
-              value={form.content}
-              onChange={(value) => handleChange('content', value)}
-              modules={quillModules}
-              placeholder="Escreva o conteúdo da notícia..."
-            />
+            <div onPasteCapture={handleEditorPaste}>
+              <ReactQuill
+                ref={quillRef}
+                theme="snow"
+                value={form.content}
+                onChange={(value) => handleChange('content', value)}
+                modules={quillModules}
+                formats={quillFormats}
+                placeholder="Escreva o conteúdo da notícia..."
+              />
+            </div>
             {errors.content && (
               <span className="text-xs text-red-500">{errors.content}</span>
             )}
