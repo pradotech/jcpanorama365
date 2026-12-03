@@ -257,10 +257,121 @@ export default function AdminNewsForm() {
       .replace(/([a-zA-ZáàâãéèêíïóôõöúçñÁÀÂÃÉÈÊÍÏÓÔÕÖÚÇÑ])-(\s*<br\s*\/?>\s*|\s*<\/p>\s*<p[^>]*>\s*|\s*\n\s*)([a-zA-ZáàâãéèêíïóôõöúçñÁÀÂÃÉÈÊÍÏÓÔÕÖÚÇÑ])/gi, '$1$3');
   };
 
-  // Intercepta o evento de colar no editor para colar apenas texto puro sem formatação ou fonte externa
+  const cleanPasteText = (text) =>
+    text
+      .replace(/\r\n?/g, '\n')
+      .replace(/\u00A0/g, ' ')
+      .replace(/[\u00AD\u200B\u200C\u200D\uFEFF\u2060]/g, '');
+
+  // Extrai texto limpo + apenas links (<a href>) de HTML colado, descartando fontes, tamanhos e estilos
+  const extractCleanPasteSegments = (html) => {
+    if (!html || typeof DOMParser === 'undefined') return null;
+
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const segments = [];
+
+    const pushText = (text) => {
+      if (!text) return;
+      const last = segments[segments.length - 1];
+      if (last && !last.link) {
+        last.text += text;
+      } else {
+        segments.push({ text });
+      }
+    };
+
+    const normalizeHref = (rawHref) => {
+      if (!rawHref) return '';
+      const trimmed = rawHref.trim();
+      if (/^(https?:\/\/|mailto:|tel:)/i.test(trimmed)) return trimmed;
+      if (/^www\./i.test(trimmed)) return `https://${trimmed}`;
+      return '';
+    };
+
+    const blockTags = new Set([
+      'P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+      'LI', 'BLOCKQUOTE', 'TR', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER',
+    ]);
+    const ignoredTags = new Set(['STYLE', 'SCRIPT', 'META', 'LINK', 'NOSCRIPT', 'SVG']);
+
+    const walk = (node) => {
+      if (!node) return;
+
+      if (node.nodeType === Node.TEXT_NODE) {
+        const cleaned = cleanPasteText(node.textContent || '').replace(/[\n\t]+/g, ' ');
+        pushText(cleaned);
+        return;
+      }
+
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      const tag = node.tagName;
+
+      if (ignoredTags.has(tag)) return;
+
+      if (tag === 'BR') {
+        pushText('\n');
+        return;
+      }
+
+      if (tag === 'A') {
+        const href = normalizeHref(node.getAttribute('href'));
+        const linkText = cleanPasteText(node.textContent || '').replace(/[\n\t]+/g, ' ');
+        if (href && linkText.trim()) {
+          segments.push({ text: linkText, link: href });
+        } else if (linkText) {
+          pushText(linkText);
+        }
+        return;
+      }
+
+      const isBlock = blockTags.has(tag);
+      const beforeCount = segments.length;
+      const beforeLastLen = segments[segments.length - 1]?.text?.length || 0;
+
+      Array.from(node.childNodes).forEach(walk);
+
+      if (isBlock) {
+        const hasNewContent =
+          segments.length > beforeCount ||
+          (segments[segments.length - 1]?.text?.length || 0) > beforeLastLen;
+
+        if (hasNewContent) {
+          const lastText = segments[segments.length - 1]?.text || '';
+          if (!lastText.endsWith('\n\n')) {
+            pushText(lastText.endsWith('\n') ? '\n' : '\n\n');
+          }
+        }
+      }
+    };
+
+    Array.from(doc.body.childNodes).forEach(walk);
+
+    // Remove quebras extras no início e no fim e colapsa 3+ quebras seguidas em 2
+    while (segments.length > 0 && !segments[0].link) {
+      segments[0].text = segments[0].text.replace(/^\n+/, '');
+      if (!segments[0].text) segments.shift();
+      else break;
+    }
+    while (segments.length > 0 && !segments[segments.length - 1].link) {
+      segments[segments.length - 1].text = segments[segments.length - 1].text.replace(/\n+$/, '');
+      if (!segments[segments.length - 1].text) segments.pop();
+      else break;
+    }
+
+    segments.forEach((seg) => {
+      if (!seg.link) {
+        seg.text = seg.text.replace(/\n{3,}/g, '\n\n');
+      }
+    });
+
+    return segments.length > 0 ? segments : null;
+  };
+
+  // Intercepta o evento de colar no editor para colar texto limpo sem fontes/estilos externos, preservando links
   const handleEditorPaste = (e) => {
+    const html = e.clipboardData?.getData('text/html');
     const plainText = e.clipboardData?.getData('text/plain');
-    if (!plainText) return;
+    if (!html && !plainText) return;
 
     const quill = quillRef.current?.getEditor?.();
     if (!quill) return;
@@ -268,21 +379,36 @@ export default function AdminNewsForm() {
     e.preventDefault();
     e.stopPropagation();
 
-    const cleanedText = plainText
-      .replace(/\r\n?/g, '\n')
-      .replace(/\u00A0/g, ' ')
-      .replace(/[\u00AD\u200B\u200C\u200D\uFEFF\u2060]/g, '');
-
     const range = quill.getSelection(true);
-    const index = range ? range.index : quill.getLength();
+    let cursor = range ? range.index : quill.getLength();
     const length = range ? range.length : 0;
 
     if (length > 0) {
-      quill.deleteText(index, length, 'user');
+      quill.deleteText(cursor, length, 'user');
     }
-    quill.insertText(index, cleanedText, 'user');
-    quill.removeFormat(index, cleanedText.length, 'user');
-    quill.setSelection(index + cleanedText.length, 0, 'silent');
+
+    const hasHtmlAnchor = Boolean(html && /<a\b[^>]*href\s*=/i.test(html));
+    const segments = hasHtmlAnchor ? extractCleanPasteSegments(html) : null;
+
+    if (segments) {
+      segments.forEach((seg) => {
+        if (!seg.text) return;
+        if (seg.link) {
+          quill.insertText(cursor, seg.text, { link: seg.link }, 'user');
+        } else {
+          quill.insertText(cursor, seg.text, 'user');
+          quill.removeFormat(cursor, seg.text.length, 'user');
+        }
+        cursor += seg.text.length;
+      });
+      quill.setSelection(cursor, 0, 'silent');
+      return;
+    }
+
+    const cleanedText = cleanPasteText(plainText || '');
+    quill.insertText(cursor, cleanedText, 'user');
+    quill.removeFormat(cursor, cleanedText.length, 'user');
+    quill.setSelection(cursor + cleanedText.length, 0, 'silent');
   };
 
   const handleSubmit = async (e) => {
