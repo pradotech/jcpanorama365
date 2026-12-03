@@ -1,7 +1,25 @@
 import { Link } from 'react-router-dom';
-import { Mail, Phone, MapPin, Globe, Camera, MessageCircle, Play, Smartphone } from 'lucide-react';
+import { Mail, Phone, MapPin, Camera, MessageCircle, Play, Smartphone } from 'lucide-react';
 import { usePWA } from '../../context/PWAContext';
 import categories from '../../data/categories';
+
+function FacebookIcon({ size = 16 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+    </svg>
+  );
+}
 
 export default function Footer() {
   const { canInstall, installApp } = usePWA();
@@ -25,10 +43,18 @@ export default function Footer() {
               Informação que conecta. Todos os dias. Seu portal de notícias com cobertura completa e independente.
             </p>
             <div className="flex gap-3">
-              {[Globe, Camera, MessageCircle, Play].map((Icon, i) => (
+              {[
+                { Icon: FacebookIcon, href: 'https://www.facebook.com/jcpanorama365/', label: 'Facebook', external: true },
+                { Icon: Camera, href: 'https://www.instagram.com/jcpanorama365/', label: 'Instagram', external: true },
+                { Icon: MessageCircle, href: '#', label: 'Contato' },
+                { Icon: Play, href: '#', label: 'Vídeos' },
+              ].map(({ Icon, href, label, external }, i) => (
                 <a
                   key={i}
-                  href="#"
+                  href={href}
+                  aria-label={label}
+                  title={label}
+                  {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
                   className="w-9 h-9 rounded-lg bg-white/5 hover:bg-white/15 flex items-center justify-center text-navy-300 hover:text-white transition-all duration-200"
                 >
                   <Icon size={16} />
