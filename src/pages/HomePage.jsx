@@ -41,14 +41,15 @@ export default function HomePage() {
 
   // Últimas notícias da home (até 16 cards, respeitando prioridade de posição e data)
   const latestNews = homeNews.slice(0, 16);
+  const latestNewsIds = new Set(latestNews.map(article => article.id));
 
   // Artigos de todos os colunistas (trazendo todos os publicados, sem limitar à homeNews)
   const columnistArticles = getAllColumnistNews
     ? getAllColumnistNews()
     : homeNews.filter(
-        article => article.category === 'colunistas' || Boolean(article.columnist_id) || Boolean(article.columnist_name)
-      );
-  
+      article => article.category === 'colunistas' || Boolean(article.columnist_id) || Boolean(article.columnist_name)
+    );
+
   // Agrupar notícias da home por categoria (garantindo que colunistas não fiquem em variedades)
   const categoryNewsMap = {};
   homeNews.forEach(article => {
@@ -61,16 +62,26 @@ export default function HomePage() {
   });
 
   // Todas as categorias editoriais existentes (exceto Colunistas que já tem seção própria acima)
-  // Traz todas as categorias que possuem notícias (priorizando homeNews e complementando com as publicadas)
+  // Exclui notícias que já estão sendo exibidas em "Últimas Notícias" para evitar repetição
   const activeCategories = categories
     .filter(cat => cat.id !== 'colunistas')
     .map(cat => {
-      const articles = (categoryNewsMap[cat.id] && categoryNewsMap[cat.id].length > 0)
-        ? categoryNewsMap[cat.id]
-        : (getNewsByCategory ? getNewsByCategory(cat.id) : []);
+      const homeCatArticles = categoryNewsMap[cat.id] || [];
+      const allCatArticles = getNewsByCategory ? getNewsByCategory(cat.id) : [];
+
+      const seenIds = new Set();
+      const mergedArticles = [];
+
+      [...homeCatArticles, ...allCatArticles].forEach(article => {
+        if (!latestNewsIds.has(article.id) && !seenIds.has(article.id)) {
+          seenIds.add(article.id);
+          mergedArticles.push(article);
+        }
+      });
+
       return {
         ...cat,
-        articles,
+        articles: mergedArticles,
       };
     })
     .filter(cat => cat.articles.length > 0);
