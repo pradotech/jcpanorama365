@@ -74,7 +74,7 @@ export default function DollarCard({ dollar, loading = false, lastUpdated }) {
         ) : (
           <div>
             {/* Cotação Principal */}
-            <div className="flex flex-wrap items-baseline justify-between gap-1.5 mb-2.5 sm:mb-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-1.5 mb-0 sm:mb-3">
               <div className="min-w-0">
                 <span className="text-[10px] sm:text-[11px] uppercase font-semibold tracking-wider text-navy-400 block mb-0.5">
                   Dólar Comercial
@@ -101,8 +101,8 @@ export default function DollarCard({ dollar, loading = false, lastUpdated }) {
               </div>
             </div>
 
-            {/* Grid com Máxima, Mínima e Variação */}
-            <div className="grid grid-cols-3 gap-1.5 sm:gap-2 py-2 sm:py-2.5 px-2 sm:px-3 bg-navy-50/60 rounded-xl border border-navy-100/40 text-center">
+            {/* Grid com Máxima, Mínima e Variação (oculto no celular para deixar o card compacto) */}
+            <div className="hidden sm:grid grid-cols-3 gap-1.5 sm:gap-2 py-2 sm:py-2.5 px-2 sm:px-3 bg-navy-50/60 rounded-xl border border-navy-100/40 text-center">
               <div>
                 <span className="text-[9px] sm:text-[10px] text-navy-400 block font-medium flex items-center justify-center gap-0.5">
                   <ArrowUpRight size={10} className="text-emerald-600" /> Máx.
