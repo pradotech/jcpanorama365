@@ -1,25 +1,91 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  PlusCircle, Search, Edit3, Trash2, Eye, EyeOff, Star, StarOff, Home, ThumbsUp, ThumbsDown
+  PlusCircle, Search, Edit3, Trash2, Eye, EyeOff, Star, StarOff, Home, ThumbsUp, ThumbsDown, Check, Loader2
 } from 'lucide-react';
 import { useNews } from '../../hooks/useNews';
+import { useColumnists } from '../../hooks/useColumnists';
 import categories from '../../data/categories';
 import CategoryBadge from '../../components/ui/CategoryBadge';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import { normalizeText } from '../../lib/stringUtils';
+import {
+  FacebookIcon,
+  InstagramIcon,
+  InstagramDropdownMenu,
+  shareArticleOnFacebook,
+  shareArticleOnInstagram,
+  getArticleInstagramCaption,
+  copyToClipboard,
+} from '../../components/news/ShareSocialHelpers';
 
 export default function AdminNews() {
   const [searchParams] = useSearchParams();
   const initialReaction = searchParams.get('reacao') || '';
 
   const { getAllNews, deleteNews, updateNews } = useNews();
+  const { getColumnistById } = useColumnists();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterReaction, setFilterReaction] = useState(initialReaction);
   const [deleteModal, setDeleteModal] = useState(null);
+  const [openInstaId, setOpenInstaId] = useState(null);
+  const [sharingInstaId, setSharingInstaId] = useState(null);
+  const [copiedInfo, setCopiedInfo] = useState({ id: null, type: '' });
+  const [toastMessage, setToastMessage] = useState('');
+  const instaMenuContainerRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (instaMenuContainerRef.current && !instaMenuContainerRef.current.contains(event.target)) {
+        setOpenInstaId(null);
+      }
+    };
+    document.addEventListener('pointerdown', handleClickOutside);
+    return () => document.removeEventListener('pointerdown', handleClickOutside);
+  }, []);
+
+  const showToast = (message) => {
+    setToastMessage(message);
+    setTimeout(() => setToastMessage(''), 3000);
+  };
+
+  const resolveColumnistName = (item) => {
+    if (item.columnist_name) return item.columnist_name;
+    if (item.columnist_id && getColumnistById) {
+      return getColumnistById(item.columnist_id)?.name || '';
+    }
+    return '';
+  };
+
+  const handleCopyCaption = async (item) => {
+    const captionText = getArticleInstagramCaption(item, resolveColumnistName(item));
+    const success = await copyToClipboard(captionText);
+    if (success) {
+      setCopiedInfo({ id: item.id, type: 'caption' });
+      showToast('Notícia e legenda copiadas! Pronto para colar no Instagram.');
+      setTimeout(() => setCopiedInfo({ id: null, type: '' }), 3000);
+    } else {
+      alert('Não foi possível copiar a legenda.');
+    }
+  };
+
+  const handleShareInstagram = async (item, mode) => {
+    const result = await shareArticleOnInstagram({
+      article: item,
+      columnistName: resolveColumnistName(item),
+      mode,
+      onStart: () => setSharingInstaId(item.id),
+      onFinish: () => setSharingInstaId(null),
+    });
+    if (result) {
+      setCopiedInfo({ id: item.id, type: result.type });
+      showToast(result.message);
+      setTimeout(() => setCopiedInfo({ id: null, type: '' }), 3000);
+    }
+  };
 
   const allNews = getAllNews();
 
@@ -132,8 +198,8 @@ export default function AdminNews() {
       </div>
 
       {/* News Table */}
-      <div className="bg-white rounded-xl shadow-card overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-xl shadow-card">
+        <div className="overflow-x-auto lg:overflow-visible">
           <table className="w-full">
             <thead>
               <tr className="bg-navy-50/50 border-b border-navy-100">
@@ -164,7 +230,7 @@ export default function AdminNews() {
               </tr>
             </thead>
             <tbody className="divide-y divide-navy-50">
-              {filteredNews.map(item => (
+              {filteredNews.map((item, index) => (
                 <tr key={item.id} className="hover:bg-navy-50/30 transition-colors group">
                   <td className="px-6 py-3.5">
                     <div className="flex items-center gap-3">
@@ -237,6 +303,53 @@ export default function AdminNews() {
                   </td>
                   <td className="px-6 py-3.5">
                     <div className="flex items-center justify-end gap-1">
+                      {/* Compartilhar no Facebook */}
+                      <button
+                        type="button"
+                        onClick={() => shareArticleOnFacebook(item)}
+                        className="p-1.5 rounded-lg text-[#1877F2] hover:bg-blue-50 transition-colors cursor-pointer"
+                        title="Compartilhar no Facebook"
+                      >
+                        <FacebookIcon className="w-4 h-4" />
+                      </button>
+
+                      {/* Compartilhar no Instagram */}
+                      <div
+                        className="relative inline-flex items-center"
+                        ref={openInstaId === item.id ? instaMenuContainerRef : null}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setOpenInstaId(prev => prev === item.id ? null : item.id)}
+                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                            openInstaId === item.id
+                              ? 'bg-pink-50 text-[#E4405F]'
+                              : 'text-[#E4405F] hover:bg-pink-50'
+                          } ${sharingInstaId === item.id ? 'opacity-60 pointer-events-none' : ''}`}
+                          title="Compartilhar no Instagram"
+                        >
+                          {sharingInstaId === item.id ? (
+                            <Loader2 size={16} className="animate-spin" />
+                          ) : (
+                            <InstagramIcon className="w-4 h-4" />
+                          )}
+                        </button>
+
+                        <InstagramDropdownMenu
+                          isOpen={openInstaId === item.id}
+                          onClose={() => setOpenInstaId(null)}
+                          onSelectStories={() => handleShareInstagram(item, 'stories')}
+                          onSelectFeed={() => handleShareInstagram(item, 'feed')}
+                          onCopyCaption={() => handleCopyCaption(item)}
+                          sharingInsta={sharingInstaId === item.id}
+                          copiedType={copiedInfo.id === item.id ? copiedInfo.type : ''}
+                          align="right"
+                          direction={index >= filteredNews.length - 2 && filteredNews.length > 2 ? 'up' : 'down'}
+                        />
+                      </div>
+
+                      <span className="w-px h-4 bg-navy-100 mx-0.5" aria-hidden="true" />
+
                       <button
                         onClick={() => toggleFeatured(item)}
                         className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
@@ -317,6 +430,14 @@ export default function AdminNews() {
           </div>
         </div>
       </Modal>
+
+      {/* Toast de Feedback de Compartilhamento */}
+      {toastMessage && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-navy-950/95 text-white px-5 py-3 rounded-2xl shadow-2xl border border-white/10 flex items-center gap-2.5 text-xs sm:text-sm font-medium backdrop-blur-md max-w-[90vw]">
+          <Check size={16} className="text-emerald-400 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
     </div>
   );
 }
