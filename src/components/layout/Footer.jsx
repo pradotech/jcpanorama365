@@ -112,7 +112,7 @@ export default function Footer() {
             </h3>
             <ul className="space-y-2.5">
               {/* 'Sobre Nós' comentado a pedido */}
-              {['Equipe', 'Anuncie Conosco'].map(item => (
+              {['Anuncie Conosco'].map(item => (
                 <li key={item}>
                   <a
                     href="#"
