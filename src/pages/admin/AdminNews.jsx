@@ -13,8 +13,11 @@ import { normalizeText } from '../../lib/stringUtils';
 import {
   FacebookIcon,
   InstagramIcon,
+  FacebookDropdownMenu,
   InstagramDropdownMenu,
   shareArticleOnFacebook,
+  shareArticleFullOnFacebook,
+  getArticleFacebookText,
   shareArticleOnInstagram,
   getArticleInstagramCaption,
   copyToClipboard,
@@ -31,16 +34,17 @@ export default function AdminNews() {
   const [filterStatus, setFilterStatus] = useState('');
   const [filterReaction, setFilterReaction] = useState(initialReaction);
   const [deleteModal, setDeleteModal] = useState(null);
-  const [openInstaId, setOpenInstaId] = useState(null);
+  const [openShareMenu, setOpenShareMenu] = useState(null); // { id, network: 'fb' | 'ig' }
+  const [sharingFbId, setSharingFbId] = useState(null);
   const [sharingInstaId, setSharingInstaId] = useState(null);
   const [copiedInfo, setCopiedInfo] = useState({ id: null, type: '' });
   const [toastMessage, setToastMessage] = useState('');
-  const instaMenuContainerRef = useRef(null);
+  const shareMenuContainerRef = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (instaMenuContainerRef.current && !instaMenuContainerRef.current.contains(event.target)) {
-        setOpenInstaId(null);
+      if (shareMenuContainerRef.current && !shareMenuContainerRef.current.contains(event.target)) {
+        setOpenShareMenu(null);
       }
     };
     document.addEventListener('pointerdown', handleClickOutside);
@@ -58,6 +62,32 @@ export default function AdminNews() {
       return getColumnistById(item.columnist_id)?.name || '';
     }
     return '';
+  };
+
+  const handleShareFacebookFull = async (item) => {
+    const result = await shareArticleFullOnFacebook({
+      article: item,
+      columnistName: resolveColumnistName(item),
+      onStart: () => setSharingFbId(item.id),
+      onFinish: () => setSharingFbId(null),
+    });
+    if (result) {
+      setCopiedInfo({ id: item.id, type: result.type });
+      showToast(result.message);
+      setTimeout(() => setCopiedInfo({ id: null, type: '' }), 3000);
+    }
+  };
+
+  const handleCopyFacebookFull = async (item) => {
+    const fullText = getArticleFacebookText(item, resolveColumnistName(item));
+    const success = await copyToClipboard(fullText);
+    if (success) {
+      setCopiedInfo({ id: item.id, type: 'fb-copy' });
+      showToast('Texto completo da notícia copiado para o Facebook!');
+      setTimeout(() => setCopiedInfo({ id: null, type: '' }), 3000);
+    } else {
+      alert('Não foi possível copiar o texto.');
+    }
   };
 
   const handleCopyCaption = async (item) => {
@@ -303,26 +333,59 @@ export default function AdminNews() {
                   </td>
                   <td className="px-6 py-3.5">
                     <div className="flex items-center justify-end gap-1">
-                      {/* Compartilhar no Facebook */}
-                      <button
-                        type="button"
-                        onClick={() => shareArticleOnFacebook(item)}
-                        className="p-1.5 rounded-lg text-[#1877F2] hover:bg-blue-50 transition-colors cursor-pointer"
-                        title="Compartilhar no Facebook"
+                      {/* Compartilhar no Facebook (Dropdown: Link padrão ou Notícia completa) */}
+                      <div
+                        className="relative inline-flex items-center"
+                        ref={openShareMenu?.id === item.id && openShareMenu?.network === 'fb' ? shareMenuContainerRef : null}
                       >
-                        <FacebookIcon className="w-4 h-4" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenShareMenu(prev =>
+                              prev?.id === item.id && prev?.network === 'fb' ? null : { id: item.id, network: 'fb' }
+                            )
+                          }
+                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                            openShareMenu?.id === item.id && openShareMenu?.network === 'fb'
+                              ? 'bg-blue-50 text-[#1877F2]'
+                              : 'text-[#1877F2] hover:bg-blue-50'
+                          } ${sharingFbId === item.id ? 'opacity-60 pointer-events-none' : ''}`}
+                          title="Opções de compartilhamento no Facebook"
+                        >
+                          {sharingFbId === item.id ? (
+                            <Loader2 size={16} className="animate-spin" />
+                          ) : (
+                            <FacebookIcon className="w-4 h-4" />
+                          )}
+                        </button>
+
+                        <FacebookDropdownMenu
+                          isOpen={openShareMenu?.id === item.id && openShareMenu?.network === 'fb'}
+                          onClose={() => setOpenShareMenu(null)}
+                          onSelectLink={() => shareArticleOnFacebook(item)}
+                          onSelectFullText={() => handleShareFacebookFull(item)}
+                          onCopyFullText={() => handleCopyFacebookFull(item)}
+                          sharingFb={sharingFbId === item.id}
+                          copiedType={copiedInfo.id === item.id ? copiedInfo.type : ''}
+                          align="right"
+                          direction={index >= filteredNews.length - 2 && filteredNews.length > 2 ? 'up' : 'down'}
+                        />
+                      </div>
 
                       {/* Compartilhar no Instagram */}
                       <div
                         className="relative inline-flex items-center"
-                        ref={openInstaId === item.id ? instaMenuContainerRef : null}
+                        ref={openShareMenu?.id === item.id && openShareMenu?.network === 'ig' ? shareMenuContainerRef : null}
                       >
                         <button
                           type="button"
-                          onClick={() => setOpenInstaId(prev => prev === item.id ? null : item.id)}
+                          onClick={() =>
+                            setOpenShareMenu(prev =>
+                              prev?.id === item.id && prev?.network === 'ig' ? null : { id: item.id, network: 'ig' }
+                            )
+                          }
                           className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                            openInstaId === item.id
+                            openShareMenu?.id === item.id && openShareMenu?.network === 'ig'
                               ? 'bg-pink-50 text-[#E4405F]'
                               : 'text-[#E4405F] hover:bg-pink-50'
                           } ${sharingInstaId === item.id ? 'opacity-60 pointer-events-none' : ''}`}
@@ -336,8 +399,8 @@ export default function AdminNews() {
                         </button>
 
                         <InstagramDropdownMenu
-                          isOpen={openInstaId === item.id}
-                          onClose={() => setOpenInstaId(null)}
+                          isOpen={openShareMenu?.id === item.id && openShareMenu?.network === 'ig'}
+                          onClose={() => setOpenShareMenu(null)}
                           onSelectStories={() => handleShareInstagram(item, 'stories')}
                           onSelectFeed={() => handleShareInstagram(item, 'feed')}
                           onCopyCaption={() => handleCopyCaption(item)}

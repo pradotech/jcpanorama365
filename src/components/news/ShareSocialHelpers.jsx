@@ -18,6 +18,119 @@ export function InstagramIcon({ className = 'w-4 h-4' }) {
   );
 }
 
+export function FacebookDropdownMenu({
+  isOpen,
+  onClose,
+  onSelectLink,
+  onSelectFullText,
+  onCopyFullText,
+  sharingFb,
+  copiedType,
+  align = 'right',
+  direction = 'down',
+}) {
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className={`absolute ${align === 'right' ? 'right-0' : 'left-0 sm:left-auto sm:right-0'} ${
+        direction === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'
+      } w-72 sm:w-80 max-w-[calc(100vw-24px)] bg-white rounded-2xl shadow-2xl border border-navy-100 p-2 z-50 text-left`}
+      style={{ filter: 'drop-shadow(0 10px 25px rgba(0,0,0,0.12))' }}
+    >
+      <div className="px-3 py-2 border-b border-navy-50 flex items-center justify-between">
+        <span className="text-[11px] font-extrabold uppercase tracking-wider text-navy-400">
+          Facebook
+        </span>
+        <span className="text-[10px] text-navy-400 font-medium">Escolha uma opção</span>
+      </div>
+
+      <div className="py-1 space-y-1">
+        {/* Opção 1: Link padrão (como já era) */}
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onSelectLink();
+          }}
+          className="w-full text-left p-2.5 rounded-xl hover:bg-blue-50/80 active:bg-blue-100 transition-colors flex items-start gap-3 group cursor-pointer"
+        >
+          <div className="w-8 h-8 rounded-xl bg-[#1877F2] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+            <Link2 size={16} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <span className="text-xs font-bold text-navy-950 group-hover:text-[#1877F2] leading-tight block">
+              Compartilhar Link (Padrão)
+            </span>
+            <p className="text-[11px] text-navy-500 leading-snug mt-0.5 whitespace-normal">
+              Abre o Facebook com a foto, título e link da matéria.
+            </p>
+          </div>
+        </button>
+
+        {/* Opção 2: Notícia completa (foto + todo o texto) */}
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onSelectFullText();
+          }}
+          disabled={!!sharingFb}
+          className="w-full text-left p-2.5 rounded-xl hover:bg-blue-50/80 active:bg-blue-100 transition-colors flex items-start gap-3 group cursor-pointer"
+        >
+          <div className="w-8 h-8 rounded-xl bg-blue-700 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+            <FacebookIcon className="w-4 h-4 fill-white" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-bold text-navy-950 group-hover:text-blue-700 leading-tight">
+                Notícia Completa (Foto + Texto)
+              </span>
+              {copiedType === 'fb-full' && (
+                <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded-md shrink-0">
+                  Copiado!
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-navy-500 leading-snug mt-0.5 whitespace-normal">
+              Envia a foto e copia todo o texto da notícia para colar na postagem do Facebook.
+            </p>
+          </div>
+        </button>
+
+        {/* Opção 3: Apenas Copiar Texto Completo */}
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onCopyFullText();
+          }}
+          className="w-full text-left p-2.5 rounded-xl hover:bg-navy-50 active:bg-navy-100 transition-colors flex items-start gap-3 group cursor-pointer border-t border-navy-50"
+        >
+          <div className="w-8 h-8 rounded-xl bg-navy-100 text-navy-700 flex items-center justify-center shrink-0 mt-0.5">
+            {copiedType === 'fb-copy' ? <Check size={16} className="text-emerald-600" /> : <FileText size={16} />}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-bold text-navy-950 group-hover:text-accent-600 leading-tight">
+                Apenas Copiar Texto Completo
+              </span>
+              {copiedType === 'fb-copy' && (
+                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded-md shrink-0">
+                  Copiado!
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-navy-500 leading-snug mt-0.5 whitespace-normal">
+              Copia título, subtítulo e todo o texto sem abrir outra janela.
+            </p>
+          </div>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function InstagramDropdownMenu({
   isOpen,
   onClose,
@@ -185,6 +298,78 @@ export function shareArticleOnFacebook(article) {
   if (!url) return;
   const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
   window.open(fbUrl, '_blank', 'noopener,noreferrer,width=600,height=500');
+}
+
+export function getArticleFacebookText(article, columnistName = '') {
+  if (!article) return '';
+  const cleanTitle = cleanPlainText(article.title);
+  const cleanSubtitle = cleanPlainText(article.subtitle || '');
+  const cleanContent = formatContentForCaption(article.content);
+  const url = getArticlePublicUrl(article);
+
+  const parts = [cleanTitle];
+  if (columnistName) {
+    parts.push(`Colunista: ${cleanPlainText(columnistName)}`);
+  }
+  if (cleanSubtitle) {
+    parts.push(cleanSubtitle);
+  }
+  if (cleanContent) {
+    parts.push(cleanContent);
+  }
+  if (url) {
+    parts.push(`Leia no portal: ${url}`);
+  }
+
+  return parts.join('\n\n');
+}
+
+export async function shareArticleFullOnFacebook({ article, columnistName = '', onStart, onFinish }) {
+  if (!article) return null;
+  const fullText = getArticleFacebookText(article, columnistName);
+  const cleanTitle = cleanPlainText(article.title);
+  const images = getArticleImages(article);
+  const imageUrl = (images && images.length > 0 ? images[0] : null) || article.image_url;
+
+  await copyToClipboard(fullText);
+
+  // No celular (Web Share API com arquivos): envia a foto da matéria + todo o texto junto
+  if (imageUrl && typeof navigator !== 'undefined' && navigator.share) {
+    try {
+      if (onStart) onStart();
+      const response = await fetch(imageUrl, { mode: 'cors' });
+      if (response.ok) {
+        const blob = await response.blob();
+        const mimeType = blob.type || 'image/jpeg';
+        const extension = mimeType.includes('png') ? 'png' : 'jpg';
+        const file = new File([blob], `noticia-jc.${extension}`, { type: mimeType });
+
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: cleanTitle,
+            text: fullText,
+          });
+          return {
+            type: 'fb-full',
+            message: 'Foto enviada e texto completo copiado! Cole na legenda do Facebook.',
+          };
+        }
+      }
+    } catch (err) {
+      if (err.name === 'AbortError') return null;
+      console.warn('Falha no envio de arquivo direto para Facebook, usando fallback:', err);
+    } finally {
+      if (onFinish) onFinish();
+    }
+  }
+
+  // Fallback (Desktop ou navegador sem compartilhamento de arquivo): abre o Facebook com a foto/card e texto copiado
+  shareArticleOnFacebook(article);
+  return {
+    type: 'fb-full',
+    message: 'Texto completo copiado! Cole na postagem do Facebook (Ctrl+V).',
+  };
 }
 
 function formatContentForCaption(html) {
