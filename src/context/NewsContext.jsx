@@ -261,7 +261,8 @@ export function NewsProvider({ children }) {
   }, []);
 
   const updateNews = useCallback(async (id, updates) => {
-    const updateData = { ...updates };
+    const { republish_now, ...restUpdates } = updates;
+    const updateData = { ...restUpdates };
     
     if (updates.title) {
       updateData.slug = generateSlug(updates.title);
@@ -285,7 +286,7 @@ export function NewsProvider({ children }) {
     
     if (updates.status === 'published') {
       const current = newsRef.current.find(n => n.id === id);
-      if (current && !current.published_at) {
+      if (republish_now || (current && !current.published_at)) {
         updateData.published_at = new Date().toISOString();
       }
     }

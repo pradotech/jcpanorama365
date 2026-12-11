@@ -549,15 +549,17 @@ export default function ArticlePage() {
           </div>
         )}
 
-        {/* Article Content */}
-        <div className="bg-white rounded-2xl shadow-card border border-navy-100/80 p-6 md:p-10 mb-8">
-          <div className="article-content ql-snow">
-            <div
-              className="ql-editor !p-0 !min-h-0 text-navy-800"
-              dangerouslySetInnerHTML={{ __html: cleanArticleContent(article.content) }}
-            />
+        {/* Article Content (oculto se for apenas chamada sem texto completo) */}
+        {article.content && article.content.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim().length > 0 && (
+          <div className="bg-white rounded-2xl shadow-card border border-navy-100/80 p-6 md:p-10 mb-8">
+            <div className="article-content ql-snow">
+              <div
+                className="ql-editor !p-0 !min-h-0 text-navy-800"
+                dangerouslySetInnerHTML={{ __html: cleanArticleContent(article.content) }}
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Bloco de Avaliação / Reações (Like e Dislike sem contadores públicos) */}
         <div className="bg-white rounded-2xl shadow-card border border-navy-100/80 p-5 sm:p-6 mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">

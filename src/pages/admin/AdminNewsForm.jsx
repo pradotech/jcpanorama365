@@ -54,6 +54,12 @@ const emptyArticle = {
   columnist_role: '',
 };
 
+const hasRealContent = (html) => {
+  if (!html) return false;
+  const textOnly = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim();
+  return textOnly.length > 0;
+};
+
 export default function AdminNewsForm() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -63,8 +69,11 @@ export default function AdminNewsForm() {
   const fileInputRef = useRef(null);
   const quillRef = useRef(null);
   const loadedArticleIdRef = useRef(null);
+  const wasTeaserInitiallyRef = useRef(false);
 
   const [form, setForm] = useState(emptyArticle);
+  const [isTeaserOnly, setIsTeaserOnly] = useState(false);
+  const [republishNow, setRepublishNow] = useState(false);
   const [initialLoading, setInitialLoading] = useState(isEditing);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
@@ -74,7 +83,10 @@ export default function AdminNewsForm() {
   useEffect(() => {
     if (!isEditing) {
       loadedArticleIdRef.current = null;
+      wasTeaserInitiallyRef.current = false;
       setForm(emptyArticle);
+      setIsTeaserOnly(false);
+      setRepublishNow(false);
       setInitialLoading(false);
       return;
     }
@@ -88,6 +100,10 @@ export default function AdminNewsForm() {
     const article = getNewsById(id);
     if (article) {
       const articleImages = getArticleImages(article);
+      const teaser = !hasRealContent(article.content);
+      wasTeaserInitiallyRef.current = teaser;
+      setIsTeaserOnly(teaser);
+      setRepublishNow(false);
       setForm({
         ...article,
         images: articleImages,
@@ -105,6 +121,10 @@ export default function AdminNewsForm() {
         .then(({ data, error }) => {
           if (!error && data) {
             const articleImages = getArticleImages(data);
+            const teaser = !hasRealContent(data.content);
+            wasTeaserInitiallyRef.current = teaser;
+            setIsTeaserOnly(teaser);
+            setRepublishNow(false);
             setForm({
               ...data,
               images: articleImages,
@@ -123,6 +143,12 @@ export default function AdminNewsForm() {
 
   const handleChange = (field, value) => {
     setForm(prev => ({ ...prev, [field]: value }));
+    if (field === 'content' && hasRealContent(value)) {
+      if (isTeaserOnly) setIsTeaserOnly(false);
+      if (isEditing && wasTeaserInitiallyRef.current) {
+        setRepublishNow(true);
+      }
+    }
     if (errors[field]) {
       setErrors(prev => ({ ...prev, [field]: '' }));
     }
@@ -232,7 +258,9 @@ export default function AdminNewsForm() {
     const newErrors = {};
     if (!form.title.trim()) newErrors.title = 'Título é obrigatório';
     if (!form.subtitle.trim()) newErrors.subtitle = 'Subtítulo é obrigatório';
-    if (!form.content.trim() || form.content === '<p><br></p>') newErrors.content = 'Conteúdo é obrigatório';
+    if (!isTeaserOnly && !hasRealContent(form.content)) {
+      newErrors.content = 'Conteúdo é obrigatório';
+    }
     if (!form.author.trim()) newErrors.author = 'Autor é obrigatório';
     const hasImage = (Array.isArray(form.images) && form.images.length > 0) || Boolean(form.image_url && form.image_url.trim());
     if (!hasImage) newErrors.image_url = 'Ao menos uma imagem de capa é obrigatória';
@@ -424,12 +452,12 @@ export default function AdminNewsForm() {
       ...form,
       images: imagesList,
       image_url: imagesList[0] || '',
-      content: cleanContent(form.content),
+      content: isTeaserOnly ? '' : cleanContent(form.content),
     };
 
     try {
       if (isEditing) {
-        await updateNews(id, cleanedForm);
+        await updateNews(id, { ...cleanedForm, republish_now: republishNow });
       } else {
         await addNews(cleanedForm);
       }
@@ -771,7 +799,11 @@ export default function AdminNewsForm() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium text-navy-700">Conteúdo</label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-sm font-medium text-navy-700">
+                Conteúdo {isTeaserOnly && <span className="text-xs font-normal text-navy-400">(opcional no modo Chamada)</span>}
+              </label>
+            </div>
             <div onPasteCapture={handleEditorPaste}>
               <ReactQuill
                 ref={quillRef}
@@ -780,7 +812,7 @@ export default function AdminNewsForm() {
                 onChange={(value) => handleChange('content', value)}
                 modules={quillModules}
                 formats={quillFormats}
-                placeholder="Escreva o conteúdo da notícia..."
+                placeholder={isTeaserOnly ? 'Modo Chamada ativo — você poderá preencher o texto completo depois...' : 'Escreva o conteúdo da notícia...'}
               />
             </div>
             {errors.content && (
@@ -818,6 +850,54 @@ export default function AdminNewsForm() {
               Marcar como destaque
             </span>
           </label>
+
+          <label className="flex items-start gap-3 p-3 rounded-lg border border-navy-100 hover:bg-navy-50/50 cursor-pointer group transition-colors">
+            <input
+              type="checkbox"
+              checked={isTeaserOnly}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setIsTeaserOnly(checked);
+                if (checked && errors.content) {
+                  setErrors(prev => ({ ...prev, content: '' }));
+                }
+              }}
+              className="w-4 h-4 mt-0.5 rounded border-navy-300 text-accent-500 focus:ring-accent-400 cursor-pointer shrink-0"
+            />
+            <div>
+              <span className="text-sm font-medium text-navy-700 group-hover:text-navy-900 transition-colors block">
+                Publicar como Chamada (sem conteúdo completo ainda)
+              </span>
+              <span className="text-xs text-navy-400 block mt-0.5">
+                Publica apenas com a imagem, título e subtítulo para você completar o texto depois.
+              </span>
+            </div>
+          </label>
+
+          {isEditing && form.status === 'published' && (
+            <label
+              className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer group transition-colors ${
+                republishNow
+                  ? 'border-emerald-300 bg-emerald-50/60'
+                  : 'border-navy-100 hover:bg-navy-50/50'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={republishNow}
+                onChange={(e) => setRepublishNow(e.target.checked)}
+                className="w-4 h-4 mt-0.5 rounded border-navy-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+              />
+              <div>
+                <span className="text-sm font-medium text-navy-800 group-hover:text-navy-950 transition-colors block">
+                  Republicar no topo (atualizar data e hora para agora)
+                </span>
+                <span className="text-xs text-navy-500 block mt-0.5">
+                  Faz a matéria subir para o topo das Últimas Notícias como recém-publicada.
+                </span>
+              </div>
+            </label>
+          )}
 
           <div className="border-t border-navy-100 pt-4 space-y-4">
             <h4 className="text-xs font-bold text-navy-500 uppercase tracking-wider">
