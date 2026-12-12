@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Clock, User, ArrowLeft, ArrowRight, Share2, ChevronLeft, ChevronRight, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { Clock, User, ArrowLeft, ArrowRight, Share2, Check, ChevronLeft, ChevronRight, Loader2, ChevronDown, ThumbsUp, ThumbsDown } from 'lucide-react';
 import { useNews } from '../hooks/useNews';
 import { useColumnists } from '../hooks/useColumnists';
 import { supabase } from '../lib/supabase';
@@ -10,6 +10,15 @@ import NewsCard from '../components/news/NewsCard';
 import { recordNewsView } from '../services/analyticsService';
 import { getUserReaction, toggleReaction } from '../services/reactionService';
 import { getArticleImages } from '../lib/imageUtils';
+import {
+  FacebookIcon,
+  InstagramIcon,
+  InstagramDropdownMenu,
+  shareArticleOnFacebook,
+  shareArticleOnInstagram,
+  getArticleInstagramCaption,
+  copyToClipboard,
+} from '../components/news/ShareSocialHelpers';
 
 function WhatsAppIcon({ className = "w-4 h-4" }) {
   return (
@@ -36,10 +45,16 @@ export default function ArticlePage() {
   const columnistRole = article?.columnist_role || colObj?.role || 'Colunista';
   const columnistAvatar = article?.columnist_avatar || colObj?.avatar_url || '';
   const columnistBio = article?.columnist_bio || colObj?.bio || '';
+  const [copiedType, setCopiedType] = useState('');
+  const [toastMessage, setToastMessage] = useState('');
+  const [sharingInsta, setSharingInsta] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isGalleryHovered, setIsGalleryHovered] = useState(false);
+  const [activeInstaDropdown, setActiveInstaDropdown] = useState(null); // 'top' | 'bottom' | null
   const [userReaction, setUserReaction] = useState(null);
   const [reactionFeedback, setReactionFeedback] = useState(false);
+  const topInstaMenuRef = useRef(null);
+  const bottomInstaMenuRef = useRef(null);
   const recordedArticleIdRef = useRef(null);
 
   // Carrega a reação salva do usuário para a matéria
@@ -58,6 +73,22 @@ export default function ArticlePage() {
       setTimeout(() => setReactionFeedback(false), 3000);
     }
   };
+
+  // Fecha o dropdown do Instagram ao clicar fora
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (
+        topInstaMenuRef.current &&
+        !topInstaMenuRef.current.contains(event.target) &&
+        bottomInstaMenuRef.current &&
+        !bottomInstaMenuRef.current.contains(event.target)
+      ) {
+        setActiveInstaDropdown(null);
+      }
+    };
+    document.addEventListener('pointerdown', handleClickOutside);
+    return () => document.removeEventListener('pointerdown', handleClickOutside);
+  }, []);
 
   // Busca a notícia diretamente pelo slug caso o usuário abra direto pelo WhatsApp/link
   useEffect(() => {
@@ -225,6 +256,46 @@ export default function ArticlePage() {
       window.location.href = waUrl;
     } else {
       window.open(waUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const showToast = (message) => {
+    setToastMessage(message);
+    setTimeout(() => setToastMessage(''), 3000);
+  };
+
+  // Facebook: Compartilhamento padrão da matéria (link para o portal com título e imagem via Open Graph)
+  const handleShareFacebook = () => {
+    if (!article) return;
+    shareArticleOnFacebook(article);
+  };
+
+  const handleCopyCaption = async () => {
+    if (!article) return;
+    const captionText = getArticleInstagramCaption(article, columnistName);
+    const success = await copyToClipboard(captionText);
+    if (success) {
+      setCopiedType('caption');
+      showToast('Notícia e legenda copiadas! Pronto para colar no Instagram.');
+      setTimeout(() => setCopiedType(''), 3000);
+    } else {
+      alert('Não foi possível copiar a legenda.');
+    }
+  };
+
+  const handleShareInstagram = async (mode = 'stories') => {
+    if (!article) return;
+    const result = await shareArticleOnInstagram({
+      article,
+      columnistName,
+      mode,
+      onStart: () => setSharingInsta(mode),
+      onFinish: () => setSharingInsta(false),
+    });
+    if (result) {
+      setCopiedType(result.type);
+      showToast(result.message);
+      setTimeout(() => setCopiedType(''), 3000);
     }
   };
 
@@ -454,8 +525,9 @@ export default function ArticlePage() {
               )}
             </div>
 
-            {/* Botão de Compartilhar (WhatsApp) */}
+            {/* Botões de Compartilhar */}
             <div className="flex items-center gap-1.5 shrink-0">
+              {/* WhatsApp */}
               <button
                 type="button"
                 onClick={handleShareWhatsApp}
@@ -465,6 +537,60 @@ export default function ArticlePage() {
                 <WhatsAppIcon className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span className="hidden sm:inline">WhatsApp</span>
               </button>
+
+              {/* Facebook (Link padrão para o portal) */}
+              <button
+                type="button"
+                onClick={handleShareFacebook}
+                title="Compartilhar no Facebook"
+                className="w-8 h-8 sm:w-auto sm:px-3 sm:py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer active:scale-95 shadow-xs"
+              >
+                <FacebookIcon className="w-4 h-4 text-[#1877F2] shrink-0" />
+                <span className="hidden sm:inline">Facebook</span>
+              </button>
+
+              {/* Instagram Dropdown */}
+              <div className="relative inline-flex items-center justify-center shrink-0" ref={topInstaMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setActiveInstaDropdown(prev => prev === 'top' ? null : 'top')}
+                  title="Opções de compartilhamento no Instagram"
+                  className={`w-8 h-8 sm:w-auto sm:px-3 sm:py-1.5 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer active:scale-95 shadow-xs leading-none ${
+                    activeInstaDropdown === 'top'
+                      ? 'bg-gradient-to-r from-purple-100 to-pink-100 text-purple-900 border-purple-300 ring-2 ring-purple-100'
+                      : copiedType === 'stories' || copiedType === 'insta' || copiedType === 'caption'
+                      ? 'bg-purple-100 text-purple-800 border-purple-300'
+                      : 'bg-gradient-to-r from-purple-50 to-pink-50 hover:from-purple-100 hover:to-pink-100 text-purple-700 border-purple-200/80'
+                  } ${sharingInsta ? 'opacity-70 pointer-events-none' : ''}`}
+                >
+                  {sharingInsta ? (
+                    <Loader2 size={14} className="animate-spin text-purple-600 shrink-0" />
+                  ) : (
+                    <InstagramIcon className="w-4 h-4 text-[#E4405F] shrink-0" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {sharingInsta ? 'Enviando...' : 'Instagram'}
+                  </span>
+                  <ChevronDown
+                    size={13}
+                    className={`hidden sm:inline text-purple-600 transition-transform duration-200 ${
+                      activeInstaDropdown === 'top' ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                <InstagramDropdownMenu
+                  isOpen={activeInstaDropdown === 'top'}
+                  onClose={() => setActiveInstaDropdown(null)}
+                  onSelectStories={() => handleShareInstagram('stories')}
+                  onSelectFeed={() => handleShareInstagram('feed')}
+                  onCopyCaption={handleCopyCaption}
+                  sharingInsta={sharingInsta}
+                  copiedType={copiedType}
+                  align="right"
+                  direction="down"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -626,6 +752,52 @@ export default function ArticlePage() {
               <WhatsAppIcon className="w-4 h-4 fill-white shrink-0" />
               <span>WhatsApp</span>
             </button>
+
+            {/* Facebook (Link padrão para o portal) */}
+            <button
+              type="button"
+              onClick={handleShareFacebook}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#1877F2] hover:bg-[#166fe5] text-white text-xs sm:text-sm font-bold transition-all shadow-xs hover:shadow-md cursor-pointer active:scale-95"
+              title="Compartilhar no Facebook (Leia aqui)"
+            >
+              <FacebookIcon className="w-4 h-4 fill-white shrink-0" />
+              <span>Facebook</span>
+            </button>
+
+            {/* Instagram Dropdown */}
+            <div className="relative inline-flex items-center justify-center shrink-0" ref={bottomInstaMenuRef}>
+              <button
+                type="button"
+                onClick={() => setActiveInstaDropdown(prev => prev === 'bottom' ? null : 'bottom')}
+                className="flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#833AB4] via-[#FD1D1D] to-[#F77737] hover:opacity-95 text-white text-xs sm:text-sm font-bold transition-all shadow-xs hover:shadow-md cursor-pointer active:scale-95 leading-none"
+                title="Opções de compartilhamento no Instagram"
+              >
+                {sharingInsta ? (
+                  <Loader2 size={16} className="animate-spin text-white shrink-0" />
+                ) : (
+                  <InstagramIcon className="w-4 h-4 fill-white shrink-0" />
+                )}
+                <span>{sharingInsta ? 'Enviando...' : 'Instagram'}</span>
+                <ChevronDown
+                  size={14}
+                  className={`text-white transition-transform duration-200 ${
+                    activeInstaDropdown === 'bottom' ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              <InstagramDropdownMenu
+                isOpen={activeInstaDropdown === 'bottom'}
+                onClose={() => setActiveInstaDropdown(null)}
+                onSelectStories={() => handleShareInstagram('stories')}
+                onSelectFeed={() => handleShareInstagram('feed')}
+                onCopyCaption={handleCopyCaption}
+                sharingInsta={sharingInsta}
+                copiedType={copiedType}
+                align="right"
+                direction="down"
+              />
+            </div>
           </div>
         </div>
 
@@ -744,6 +916,13 @@ export default function ArticlePage() {
         </div>
       )}
 
+      {/* Toast de Feedback de Compartilhamento */}
+      {toastMessage && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-navy-950/95 text-white px-5 py-3 rounded-2xl shadow-2xl border border-white/10 flex items-center gap-2.5 text-xs sm:text-sm font-medium backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 duration-300 max-w-[90vw]">
+          <Check size={16} className="text-emerald-400 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
     </article>
   );
 }
