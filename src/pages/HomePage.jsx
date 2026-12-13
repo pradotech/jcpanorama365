@@ -101,7 +101,7 @@ export default function HomePage() {
         {/* Secondary featured */}
         {secondaryFeatured.length > 0 && (
           <section className="mb-10">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-5">
               {secondaryFeatured.map(article => (
                 <NewsCard key={article.id} article={article} />
               ))}
@@ -137,7 +137,7 @@ export default function HomePage() {
 
               {/* Coluna das Notícias: No mobile fica após as cotações (order-2), no desktop fica à esquerda (order-1) */}
               <div className="lg:col-span-2 order-2 lg:order-1">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-4">
                   {latestNews.map((article, index) => (
                     <Fragment key={article.id}>
                       <NewsCard article={article} variant="compact" />

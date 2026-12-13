@@ -324,51 +324,156 @@ export function getArticleFacebookText(article, columnistName = '') {
   return parts.join('\n\n');
 }
 
+async function fetchImageAsFile(imageUrl, index = 0, slug = 'noticia-jc') {
+  if (!imageUrl) return null;
+  const isDataOrSameOrigin =
+    imageUrl.startsWith('data:') ||
+    imageUrl.startsWith('blob:') ||
+    (typeof window !== 'undefined' && imageUrl.startsWith(window.location.origin));
+
+  let response;
+  try {
+    response = await fetch(imageUrl, isDataOrSameOrigin ? undefined : { mode: 'cors' });
+  } catch (err) {
+    if (!isDataOrSameOrigin) {
+      response = await fetch(imageUrl);
+    } else {
+      throw err;
+    }
+  }
+
+  if (!response.ok) return null;
+  const blob = await response.blob();
+  const mimeType = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
+  const extension = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
+  const suffix = index > 0 ? `-${index + 1}` : '';
+  return new File([blob], `${slug}${suffix}.${extension}`, { type: mimeType });
+}
+
+export async function downloadImageFile(imageUrl, filename = 'noticia-jc.jpg') {
+  if (!imageUrl) return false;
+  try {
+    const file = await fetchImageAsFile(imageUrl, 0, filename.replace(/\.[^.]+$/, ''));
+    if (file) {
+      const objectUrl = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = file.name;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      return true;
+    }
+  } catch (err) {
+    console.warn('Falha ao baixar imagem via blob, abrindo em nova aba:', err);
+  }
+  window.open(imageUrl, '_blank', 'noopener,noreferrer');
+  return false;
+}
+
+export async function copyImageToClipboard(imageUrl) {
+  if (
+    !imageUrl ||
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard ||
+    !navigator.clipboard.write ||
+    typeof ClipboardItem === 'undefined'
+  ) {
+    return false;
+  }
+
+  try {
+    const file = await fetchImageAsFile(imageUrl);
+    if (!file) return false;
+
+    let pngBlob = file;
+    if (file.type !== 'image/png') {
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (bitmap.close) bitmap.close();
+    }
+
+    if (!pngBlob) return false;
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+    return true;
+  } catch (err) {
+    console.warn('Falha ao copiar imagem para área de transferência:', err);
+    return false;
+  }
+}
+
 export async function shareArticleFullOnFacebook({ article, columnistName = '', onStart, onFinish }) {
   if (!article) return null;
   const fullText = getArticleFacebookText(article, columnistName);
   const cleanTitle = cleanPlainText(article.title);
-  const images = getArticleImages(article);
-  const imageUrl = (images && images.length > 0 ? images[0] : null) || article.image_url;
+  const rawImages = getArticleImages(article);
+  const images =
+    rawImages && rawImages.length > 0
+      ? rawImages
+      : article.image_url
+        ? [article.image_url]
+        : [];
 
   await copyToClipboard(fullText);
 
-  // No celular (Web Share API com arquivos): envia a foto da matéria + todo o texto junto
-  if (imageUrl && typeof navigator !== 'undefined' && navigator.share) {
+  // No celular (Web Share API com arquivos): envia a(s) foto(s) da matéria + todo o texto junto
+  if (images.length > 0 && typeof navigator !== 'undefined' && navigator.share) {
     try {
       if (onStart) onStart();
-      const response = await fetch(imageUrl, { mode: 'cors' });
-      if (response.ok) {
-        const blob = await response.blob();
-        const mimeType = blob.type || 'image/jpeg';
-        const extension = mimeType.includes('png') ? 'png' : 'jpg';
-        const file = new File([blob], `noticia-jc.${extension}`, { type: mimeType });
+      const fetchedFiles = (
+        await Promise.all(
+          images.map((imgUrl, idx) =>
+            fetchImageAsFile(imgUrl, idx, article.slug || 'noticia-jc').catch(() => null)
+          )
+        )
+      ).filter(Boolean);
 
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      if (fetchedFiles.length > 0 && navigator.canShare) {
+        let filesToShare = null;
+        if (navigator.canShare({ files: fetchedFiles })) {
+          filesToShare = fetchedFiles;
+        } else if (navigator.canShare({ files: [fetchedFiles[0]] })) {
+          filesToShare = [fetchedFiles[0]];
+        }
+
+        if (filesToShare) {
           await navigator.share({
-            files: [file],
+            files: filesToShare,
             title: cleanTitle,
             text: fullText,
           });
           return {
             type: 'fb-full',
+            mode: 'native',
+            fullText,
+            images,
+            article,
             message: 'Foto enviada e texto completo copiado! Cole na legenda do Facebook.',
           };
         }
       }
     } catch (err) {
       if (err.name === 'AbortError') return null;
-      console.warn('Falha no envio de arquivo direto para Facebook, usando fallback:', err);
+      console.warn('Falha no envio de arquivo direto para Facebook, usando fluxo manual:', err);
     } finally {
       if (onFinish) onFinish();
     }
   }
 
-  // Fallback (Desktop ou navegador sem compartilhamento de arquivo): abre o Facebook com a foto/card e texto copiado
-  shareArticleOnFacebook(article);
+  // Desktop ou navegador sem compartilhamento de arquivo: retorna dados para fluxo manual (imagem + texto completo)
   return {
     type: 'fb-full',
-    message: 'Texto completo copiado! Cole na postagem do Facebook (Ctrl+V).',
+    mode: 'manual',
+    fullText,
+    images,
+    article,
+    message: 'Texto completo copiado! Use a imagem e cole o texto no Facebook.',
   };
 }
 

@@ -65,7 +65,7 @@ export default function CategoryPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2">
             {articles.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-5">
                 {articles.map(article => (
                   <NewsCard key={article.id} article={article} />
                 ))}

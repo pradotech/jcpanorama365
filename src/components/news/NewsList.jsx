@@ -40,7 +40,7 @@ export default function NewsList({
       )}
 
       {/* Versão Celular: 3 notícias no estilo feed editorial compacto (foto à esquerda + categoria em destaque + título) */}
-      <div className="flex flex-col sm:hidden divide-y divide-navy-100/80">
+      <div className="flex flex-col gap-1 sm:hidden divide-y divide-navy-100/80">
         {displayArticles.slice(0, 3).map(article => (
           <NewsCard
             key={article.id}

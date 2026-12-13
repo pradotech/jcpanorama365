@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  PlusCircle, Search, Edit3, Trash2, Eye, EyeOff, Star, StarOff, Home, ThumbsUp, ThumbsDown, Check, Loader2
+  PlusCircle, Search, Edit3, Trash2, Eye, EyeOff, Star, StarOff, Home, ThumbsUp, ThumbsDown, Check, Loader2, Copy, Download, ExternalLink
 } from 'lucide-react';
 import { useNews } from '../../hooks/useNews';
 import { useColumnists } from '../../hooks/useColumnists';
@@ -12,7 +12,11 @@ import Button from '../../components/ui/Button';
 import { normalizeText } from '../../lib/stringUtils';
 import {
   FacebookIcon,
+  copyImageToClipboard,
+  copyToClipboard,
+  downloadImageFile,
   shareArticleFullOnFacebook,
+  shareArticleOnFacebook,
 } from '../../components/news/ShareSocialHelpers';
 
 export default function AdminNews() {
@@ -26,6 +30,7 @@ export default function AdminNews() {
   const [filterStatus, setFilterStatus] = useState('');
   const [filterReaction, setFilterReaction] = useState(initialReaction);
   const [deleteModal, setDeleteModal] = useState(null);
+  const [fbShareModal, setFbShareModal] = useState(null);
   const [sharingFbId, setSharingFbId] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
 
@@ -49,9 +54,11 @@ export default function AdminNews() {
       onStart: () => setSharingFbId(item.id),
       onFinish: () => setSharingFbId(null),
     });
-    if (result) {
-      showToast(result.message);
+    if (!result) return;
+    if (result.mode === 'manual') {
+      setFbShareModal(result);
     }
+    showToast(result.message);
   };
 
   const allNews = getAllNews();
@@ -336,6 +343,127 @@ export default function AdminNews() {
           </div>
         )}
       </div>
+
+      {/* Modal de Publicação Completa no Facebook (Desktop / fallback) */}
+      <Modal
+        isOpen={!!fbShareModal}
+        onClose={() => setFbShareModal(null)}
+        title="Publicar Notícia Completa no Facebook"
+        size="lg"
+      >
+        {fbShareModal && (
+          <div className="space-y-4">
+            <p className="text-sm text-navy-600">
+              No computador, o Facebook não permite preencher foto e texto automaticamente por link. O texto completo já foi copiado — baixe ou copie a imagem abaixo e cole na postagem do Facebook.
+            </p>
+
+            {fbShareModal.images?.length > 0 && (
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold uppercase tracking-wider text-navy-500">
+                  Imagem da notícia ({fbShareModal.images.length})
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {fbShareModal.images.map((imgUrl, idx) => (
+                    <div
+                      key={`${imgUrl}-${idx}`}
+                      className="rounded-xl border border-navy-100 bg-navy-50/40 p-2.5 space-y-2"
+                    >
+                      <img
+                        src={imgUrl}
+                        alt={fbShareModal.article?.title || 'Imagem da notícia'}
+                        className="w-full h-36 object-cover rounded-lg bg-navy-100"
+                      />
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="flex-1"
+                          onClick={async () => {
+                            await downloadImageFile(
+                              imgUrl,
+                              `${fbShareModal.article?.slug || 'noticia-jc'}${idx > 0 ? `-${idx + 1}` : ''}.jpg`
+                            );
+                            showToast('Download da imagem iniciado!');
+                          }}
+                        >
+                          <Download size={14} />
+                          Baixar
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="flex-1"
+                          onClick={async () => {
+                            const ok = await copyImageToClipboard(imgUrl);
+                            showToast(
+                              ok
+                                ? 'Imagem copiada! Cole no Facebook (Ctrl+V).'
+                                : 'Navegador bloqueou cópia da imagem. Use "Baixar".'
+                            );
+                          }}
+                        >
+                          <Copy size={14} />
+                          Copiar img
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-navy-500">
+                  Texto completo da notícia
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await copyToClipboard(fbShareModal.fullText);
+                    showToast('Texto completo copiado!');
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-600 hover:text-accent-700 cursor-pointer"
+                >
+                  <Copy size={13} />
+                  Copiar texto novamente
+                </button>
+              </div>
+              <textarea
+                readOnly
+                value={fbShareModal.fullText}
+                rows={7}
+                onFocus={(e) => e.target.select()}
+                className="w-full rounded-xl border border-navy-200 bg-navy-50/50 p-3 text-xs text-navy-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-accent-500/30"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-navy-100">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => shareArticleOnFacebook(fbShareModal.article)}
+              >
+                Compartilhar só o link
+              </Button>
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" onClick={() => setFbShareModal(null)}>
+                  Fechar
+                </Button>
+                <Button
+                  onClick={() => {
+                    window.open('https://www.facebook.com/', '_blank', 'noopener,noreferrer');
+                  }}
+                  className="bg-[#1877F2] hover:bg-[#166FE5] text-white"
+                >
+                  <ExternalLink size={15} />
+                  Abrir Facebook
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Delete Confirmation Modal */}
       <Modal

@@ -14,7 +14,7 @@ export default function NewsCard({ article, variant = 'default' }) {
     return (
       <Link
         to={`/noticia/${article.slug}`}
-        className="group flex gap-3.5 items-center py-3.5 border-b border-navy-100/80 last:border-b-0 hover:bg-navy-50/40 transition-colors px-0.5"
+        className="group flex gap-3.5 items-center py-4 border-b border-navy-100/80 last:border-b-0 hover:bg-navy-50/40 transition-colors px-0.5"
       >
         {/* Thumbnail retangular à esquerda */}
         <div className="w-28 xs:w-32 aspect-[16/10] rounded-xl overflow-hidden shrink-0 relative bg-navy-100/60 shadow-xs">
