@@ -292,6 +292,7 @@ export default function AdminNewsForm() {
       .replace(/[\u00AD\u200B\u200C\u200D\uFEFF\u2060]/g, '');
 
   // Extrai texto limpo + apenas links (<a href>) de HTML colado, descartando fontes, tamanhos e estilos
+  // Implementado de forma iterativa (sem recursão) para evitar stack overflow com HTML profundamente aninhado (ex.: Word/Docs)
   const extractCleanPasteSegments = (html) => {
     if (!html || typeof DOMParser === 'undefined') return null;
 
@@ -322,23 +323,47 @@ export default function AdminNewsForm() {
     ]);
     const ignoredTags = new Set(['STYLE', 'SCRIPT', 'META', 'LINK', 'NOSCRIPT', 'SVG']);
 
-    const walk = (node) => {
-      if (!node) return;
+    // Pilha explícita para percorrer o DOM sem recursão
+    const stack = [];
+    const rootChildren = doc.body ? Array.from(doc.body.childNodes) : [];
+    for (let i = rootChildren.length - 1; i >= 0; i--) {
+      stack.push({ type: 'visit', node: rootChildren[i] });
+    }
+
+    while (stack.length > 0) {
+      const task = stack.pop();
+
+      if (task.type === 'closeBlock') {
+        const hasNewContent =
+          segments.length > task.beforeCount ||
+          (segments[segments.length - 1]?.text?.length || 0) > task.beforeLastLen;
+
+        if (hasNewContent) {
+          const lastText = segments[segments.length - 1]?.text || '';
+          if (!lastText.endsWith('\n\n')) {
+            pushText(lastText.endsWith('\n') ? '\n' : '\n\n');
+          }
+        }
+        continue;
+      }
+
+      const node = task.node;
+      if (!node) continue;
 
       if (node.nodeType === Node.TEXT_NODE) {
         const cleaned = cleanPasteText(node.textContent || '').replace(/[\n\t]+/g, ' ');
         pushText(cleaned);
-        return;
+        continue;
       }
 
-      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
       const tag = node.tagName;
 
-      if (ignoredTags.has(tag)) return;
+      if (ignoredTags.has(tag)) continue;
 
       if (tag === 'BR') {
         pushText('\n');
-        return;
+        continue;
       }
 
       if (tag === 'A') {
@@ -349,30 +374,22 @@ export default function AdminNewsForm() {
         } else if (linkText) {
           pushText(linkText);
         }
-        return;
+        continue;
       }
 
-      const isBlock = blockTags.has(tag);
-      const beforeCount = segments.length;
-      const beforeLastLen = segments[segments.length - 1]?.text?.length || 0;
-
-      Array.from(node.childNodes).forEach(walk);
-
-      if (isBlock) {
-        const hasNewContent =
-          segments.length > beforeCount ||
-          (segments[segments.length - 1]?.text?.length || 0) > beforeLastLen;
-
-        if (hasNewContent) {
-          const lastText = segments[segments.length - 1]?.text || '';
-          if (!lastText.endsWith('\n\n')) {
-            pushText(lastText.endsWith('\n') ? '\n' : '\n\n');
-          }
-        }
+      if (blockTags.has(tag)) {
+        stack.push({
+          type: 'closeBlock',
+          beforeCount: segments.length,
+          beforeLastLen: segments[segments.length - 1]?.text?.length || 0,
+        });
       }
-    };
 
-    Array.from(doc.body.childNodes).forEach(walk);
+      const children = node.childNodes;
+      for (let i = children.length - 1; i >= 0; i--) {
+        stack.push({ type: 'visit', node: children[i] });
+      }
+    }
 
     // Remove quebras extras no início e no fim e colapsa 3+ quebras seguidas em 2
     while (segments.length > 0 && !segments[0].link) {
@@ -412,7 +429,7 @@ export default function AdminNewsForm() {
     const length = range ? range.length : 0;
 
     if (length > 0) {
-      quill.deleteText(cursor, length, 'user');
+      quill.deleteText(cursor, length, 'silent');
     }
 
     const hasHtmlAnchor = Boolean(html && /<a\b[^>]*href\s*=/i.test(html));
@@ -422,25 +439,28 @@ export default function AdminNewsForm() {
       segments.forEach((seg) => {
         if (!seg.text) return;
         if (seg.link) {
-          quill.insertText(cursor, seg.text, { link: seg.link }, 'user');
+          quill.insertText(cursor, seg.text, { link: seg.link }, 'silent');
         } else {
-          quill.insertText(cursor, seg.text, 'user');
-          quill.removeFormat(cursor, seg.text.length, 'user');
+          quill.insertText(cursor, seg.text, 'silent');
+          quill.removeFormat(cursor, seg.text.length, 'silent');
         }
         cursor += seg.text.length;
       });
       quill.setSelection(cursor, 0, 'silent');
+      handleChange('content', quill.root.innerHTML);
       return;
     }
 
     const cleanedText = cleanPasteText(plainText || '');
-    quill.insertText(cursor, cleanedText, 'user');
-    quill.removeFormat(cursor, cleanedText.length, 'user');
+    quill.insertText(cursor, cleanedText, 'silent');
+    quill.removeFormat(cursor, cleanedText.length, 'silent');
     quill.setSelection(cursor + cleanedText.length, 0, 'silent');
+    handleChange('content', quill.root.innerHTML);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     if (!validate()) return;
 
     setSaving(true);
@@ -809,7 +829,11 @@ export default function AdminNewsForm() {
                 ref={quillRef}
                 theme="snow"
                 value={form.content}
-                onChange={(value) => handleChange('content', value)}
+                onChange={(value) => {
+                  if (value !== form.content) {
+                    handleChange('content', value);
+                  }
+                }}
                 modules={quillModules}
                 formats={quillFormats}
                 placeholder={isTeaserOnly ? 'Modo Chamada ativo — você poderá preencher o texto completo depois...' : 'Escreva o conteúdo da notícia...'}
