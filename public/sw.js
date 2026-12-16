@@ -1,6 +1,6 @@
 // Service Worker para PWA (JC Panorama 365)
-// BUILD_TIMESTAMP: 2026-12-16T00:43:37.014Z
-const CACHE_NAME = 'jc-pwa-cache-1797381817014';
+// BUILD_TIMESTAMP: 2026-12-16T00:56:49.348Z
+const CACHE_NAME = 'jc-pwa-cache-1797382609348';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

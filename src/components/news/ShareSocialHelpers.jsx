@@ -422,8 +422,14 @@ export async function shareArticleFullOnFacebook({ article, columnistName = '', 
 
   await copyToClipboard(fullText);
 
-  // No celular (Web Share API com arquivos): envia a(s) foto(s) da matéria + todo o texto junto
-  if (images.length > 0 && typeof navigator !== 'undefined' && navigator.share) {
+  const isMobileDevice =
+    typeof navigator !== 'undefined' &&
+    (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent)));
+
+  // Apenas no celular (Web Share API com arquivos): envia a(s) foto(s) da matéria + todo o texto junto
+  // No Desktop (incluindo Safari no macOS), segue para o fluxo manual pois o Share Sheet do sistema não possui app do Facebook
+  if (isMobileDevice && images.length > 0 && typeof navigator !== 'undefined' && navigator.share) {
     try {
       if (onStart) onStart();
       const fetchedFiles = (
